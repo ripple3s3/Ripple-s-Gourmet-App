@@ -351,9 +351,8 @@
                 const heartIcon = isFav ? "❤️" : "🤍";
                 const saveClass = isFav ? "saved" : "";
 
-                // ★ここが修正ポイント：正しいGoogleマップのURL★
-                // "googleusercontent" などの謎のURLを廃止し、正規のURLスキームに変更しました
-                const navUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(place.name)}&destination_place_id=${place.place_id}`;
+                // ↓↓↓ 修正版：一番シンプルなGoogleマップのURL ↓↓↓
+                const navUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.name)}`;
 
                 const contentString = `
                     <div class="place-card">
@@ -392,3 +391,4 @@
     ></script>
 </body>
 </html>
+

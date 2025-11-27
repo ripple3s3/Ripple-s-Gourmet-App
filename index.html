@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    
+    <title>Ripple's Gourmet App</title>
+    <meta name="apple-mobile-web-app-title" content="Ripple's Gourmet App">
+    <meta name="application-name" content="Ripple's Gourmet App">
+
+    <link rel="icon" href="icon.png">
+    <link rel="apple-touch-icon" href="icon.png">
+
+    <style>
+        /* 全体の設定 */
+        html, body {
+            height: 100%; margin: 0; padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background-color: #f0f2f5;
+        }
+        #map { height: 100%; width: 100%; }
+
+        /* UIパーツ共通の影と角丸 */
+        .floating-ui {
+            box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+            border-radius: 25px;
+            background: white;
+            z-index: 5;
+        }
+
+        /* 1. 検索ボックス */
+        #search-box {
+            position: absolute; top: 15px; left: 50%; transform: translateX(-50%);
+            width: 85%; max-width: 400px; display: flex; padding: 5px;
+            border-radius: 12px; /* ここだけ少し四角く */
+        }
+        #keyword-input {
+            flex-grow: 1; border: none; padding: 12px; font-size: 16px; outline: none; border-radius: 12px 0 0 12px;
+        }
+        #search-btn {
+            background: #4285F4; color: white; border: none; padding: 0 20px;
+            border-radius: 0 12px 12px 0; font-size: 1.2em; cursor: pointer;
+        }
+
+        /* 2. ガチャボタン (検索バーの右下) */
+        #gacha-btn {
+            position: absolute; top: 75px; right: 10px;
+            width: 50px; height: 50px; font-size: 24px;
+            border: none; cursor: pointer; color: #444;
+            display: flex; align-items: center; justify-content: center;
+        }
+        #gacha-btn:active { transform: scale(0.95); background: #eee; }
+
+        /* 3. 「このエリアで検索」ボタン (地図を動かすと出る) */
+        #search-area-btn {
+            position: absolute; top: 80px; left: 50%; transform: translateX(-50%);
+            padding: 10px 20px; font-weight: bold; color: #4285F4; border: none;
+            cursor: pointer; display: none; /* 最初は隠す */
+        }
+
+        /* 4. ジャンルボタン (下部) */
+        #genre-buttons {
+            position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
+            width: 95%; display: flex; gap: 10px; overflow-x: auto;
+            white-space: nowrap; padding-bottom: 10px;
+        }
+        #genre-buttons::-webkit-scrollbar { display: none; }
+        #genre-buttons button {
+            background: white; border: none; border-radius: 25px;
+            padding: 10px 18px; font-size: 14px; font-weight: bold; color: #444;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.2); cursor: pointer; flex-shrink: 0;
+        }
+        #genre-buttons button:active { background: #eee; transform: translateY(2px); }
+        /* 保存済みボタンだけ色を変える */
+        .btn-fav { color: #f39c12 !important; border: 2px solid #f39c12 !important; }
+
+        /* 読み込み中 */
+        #loading {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            font-size: 1.2em; color: #666; z-index: 10;
+            background: rgba(255,255,255,0.95); padding: 20px 30px; border-radius: 12px;
+        }
+
+        /* --- 吹き出しの中身 --- */
+        .place-card { max-width: 220px; font-family: sans-serif; }
+        .place-name { font-weight: bold; font-size: 1.1em; margin-bottom: 3px; color: #333; }
+        .place-genre { font-size: 0.8em; color: #666; background: #eee; display: inline-block; padding: 2px 6px; border-radius: 4px; margin-bottom: 5px; }
+        .place-photo { width: 100%; height: 120px; object-fit: cover; border-radius: 8px; margin-bottom: 5px; }
+        .place-info-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
+        .place-rating { color: #f39c12; font-weight: bold; }
+        .place-price { color: #27ae60; font-weight: bold; font-size: 0.9em; }
+        .place-status { font-size: 0.9em; color: #666; margin-bottom: 8px; }
+        .open { color: #2ecc71; font-weight: bold; }
+        .closed { color: #e74c3c; font-weight: bold; }
+
+        /* ナビ & 保存ボタンエリア */
+        .action-buttons { display: flex; gap: 5px; }
+        .btn-navigate {
+            flex-grow: 1; padding: 10px; background: #4285F4; color: white;
+            text-decoration: none; border-radius: 8px; font-weight: bold; text-align: center; font-size: 0.9em;
+        }
+        .btn-save {
+            width: 40px; border: 1px solid #ccc; background: white; border-radius: 8px;
+            cursor: pointer; font-size: 1.2em; display: flex; align-items: center; justify-content: center;
+        }
+        .btn-save.saved { color: red; border-color: red; }
+    </style>
+</head>
+<body>
+    <div id="loading">Ripple's Gourmet App<br>起動中...</div>
+
+    <div id="search-box" class="floating-ui">
+        <input type="text" id="keyword-input" placeholder="キーワード (例: ラーメン)">
+        <button id="search-btn" onclick="searchFreeWord()">🔍</button>
+    </div>
+
+    <button id="gacha-btn" class="floating-ui" onclick="startGacha()" title="ランチガチャ">🎲</button>
+
+    <button id="search-area-btn" class="floating-ui" onclick="searchInCurrentArea()">ここを検索</button>
+
+    <div id="map"></div>
+
+    <div id="genre-buttons">
+        <button onclick="showFavorites()" class="btn-fav">⭐ 保存済み</button>
+        <button onclick="changeGenre('カフェ')">☕ カフェ</button>
+        <button onclick="changeGenre('ラーメン')">🍜 ラーメン</button>
+        <button onclick="changeGenre('居酒屋')">🍺 居酒屋</button>
+        <button onclick="changeGenre('コンビニ')">🏪 コンビニ</button>
+        <button onclick="changeGenre('レストラン')">🍽️ 全て</button>
+    </div>
+
+    <script>
+        let map;
+        let infoWindow;
+        let markers = [];
+        let currentPos = null;
+        let searchKeyword = 'restaurant'; // 現在の検索ワード
+
+        // ジャンル辞書
+        const typeTranslations = {
+            'restaurant': 'レストラン', 'food': '飲食店', 'cafe': 'カフェ', 'bar': 'バー',
+            'bakery': 'パン屋', 'meal_takeaway': 'テイクアウト', 'store': 'お店',
+            'clothing_store': '服屋', 'convenience_store': 'コンビニ', 'park': '公園',
+            'ramen_restaurant': 'ラーメン屋'
+        };
+
+        function initMap() {
+            infoWindow = new google.maps.InfoWindow();
+
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    (position) => {
+                        currentPos = {
+                            lat: position.coords.latitude,
+                            lng: position.coords.longitude,
+                        };
+                        document.getElementById('loading').style.display = 'none';
+
+                        map = new google.maps.Map(document.getElementById("map"), {
+                            center: currentPos,
+                            zoom: 15,
+                            disableDefaultUI: true,
+                            styles: [{ featureType: "poi", elementType: "labels", stylers: [{ visibility: "off" }] }]
+                        });
+
+                        new google.maps.Marker({
+                            position: currentPos,
+                            map: map,
+                            title: "現在地",
+                            icon: { path: google.maps.SymbolPath.CIRCLE, scale: 10, fillColor: '#4285F4', fillOpacity: 1, strokeColor: 'white', strokeWeight: 3 }
+                        });
+
+                        // 最初の検索
+                        searchNearbyRestaurants(currentPos, 'restaurant');
+
+                        // 地図が動かされたら「ここを検索」ボタンを出す
+                        map.addListener('dragend', () => {
+                            document.getElementById('search-area-btn').style.display = 'block';
+                        });
+                    },
+                    () => { handleLocationError(true); }
+                );
+            } else { handleLocationError(false); }
+
+            document.getElementById("keyword-input").addEventListener("keypress", (e) => {
+                if (e.key === "Enter") searchFreeWord();
+            });
+        }
+
+        // --- 検索系 ---
+        function searchFreeWord() {
+            const val = document.getElementById("keyword-input").value;
+            if(val) { document.getElementById("keyword-input").blur(); changeGenre(val); }
+        }
+
+        function changeGenre(keyword) {
+            searchKeyword = keyword; // キーワードを記憶
+            if (currentPos) {
+                document.getElementById("keyword-input").value = keyword;
+                // 地図の中心に戻って検索するか、現在地で検索するか
+                // ここでは「現在の地図の中心」で検索しなおすように統一します
+                searchInCurrentArea(); 
+            }
+        }
+
+        // 「ここを検索」ボタンの処理
+        function searchInCurrentArea() {
+            const center = map.getCenter();
+            document.getElementById('search-area-btn').style.display = 'none'; // ボタンを消す
+            searchNearbyRestaurants(center, searchKeyword);
+        }
+
+        function searchNearbyRestaurants(location, keyword) {
+            clearMarkers();
+            const service = new google.maps.places.PlacesService(map);
+            const request = {
+                location: location,
+                radius: 1000,
+                keyword: keyword
+            };
+
+            service.nearbySearch(request, (results, status) => {
+                if (status === google.maps.places.PlacesServiceStatus.OK && results) {
+                    for (let i = 0; i < results.length; i++) {
+                        createMarker(results[i]);
+                    }
+                } else {
+                    alert("「" + keyword + "」は見つかりませんでした");
+                }
+            });
+        }
+
+        // --- ガチャ機能 ---
+        function startGacha() {
+            if (markers.length === 0) {
+                alert("まずは検索してお店を表示させてください！");
+                return;
+            }
+            // ランダムに選ぶ
+            const randomIndex = Math.floor(Math.random() * markers.length);
+            const selectedMarker = markers[randomIndex];
+            
+            // 地図の中心をそこに移動してズーム
+            map.panTo(selectedMarker.getPosition());
+            map.setZoom(17);
+
+            // クリックイベントを発火させて詳細を開く
+            new google.maps.event.trigger(selectedMarker, 'click');
+            
+            alert("今日の運命のお店はここです！🎲");
+        }
+
+        // --- お気に入り機能 (LocalStorage) ---
+        function toggleFavorite(placeId, name, lat, lng, address) {
+            let favs = JSON.parse(localStorage.getItem('ripple_favs')) || [];
+            const index = favs.findIndex(f => f.id === placeId);
+
+            if (index >= 0) {
+                // 既にあったら削除
+                favs.splice(index, 1);
+                alert("お気に入りから削除しました");
+            } else {
+                // なければ追加
+                favs.push({ id: placeId, name: name, lat: lat, lng: lng, address: address });
+                alert("お気に入りに保存しました！⭐");
+            }
+            localStorage.setItem('ripple_favs', JSON.stringify(favs));
+            // 吹き出しが開いていれば再描画したいが、簡易的に閉じる
+            infoWindow.close();
+        }
+
+        function isFavorite(placeId) {
+            let favs = JSON.parse(localStorage.getItem('ripple_favs')) || [];
+            return favs.some(f => f.id === placeId);
+        }
+
+        function showFavorites() {
+            clearMarkers();
+            document.getElementById("keyword-input").value = "⭐ 保存済みリスト";
+            let favs = JSON.parse(localStorage.getItem('ripple_favs')) || [];
+            
+            if (favs.length === 0) {
+                alert("まだお気に入りがありません。検索してハートボタンを押して保存しよう！");
+                return;
+            }
+
+            // 保存データからマーカーを復元（詳細はAPIを使わず保存データのみで簡易表示）
+            let bounds = new google.maps.LatLngBounds();
+            
+            favs.forEach(fav => {
+                const pos = { lat: fav.lat, lng: fav.lng };
+                const marker = new google.maps.Marker({
+                    map: map, position: pos, title: fav.name,
+                    icon: { url: "http://maps.google.com/mapfiles/ms/icons/yellow-dot.png" } // 黄色いピン
+                });
+                markers.push(marker);
+                bounds.extend(pos);
+
+                // 簡易版の吹き出し
+                marker.addListener("click", () => {
+                    const navUrl = `http://googleusercontent.com/maps.google.com/maps?daddr=${encodeURIComponent(fav.name)}&destination_place_id=${fav.id}`;
+                    const content = `
+                        <div class="place-card">
+                            <div class="place-name">${fav.name}</div>
+                            <div class="place-status">⭐ 保存済みスポット</div>
+                            <div class="action-buttons" style="margin-top:10px;">
+                                <a href="${navUrl}" target="_blank" class="btn-navigate">📍 ここへ行く</a>
+                                <button class="btn-save saved" onclick="toggleFavorite('${fav.id}','${fav.name}',${fav.lat},${fav.lng},'')">🗑️</button>
+                            </div>
+                        </div>
+                    `;
+                    infoWindow.setContent(content);
+                    infoWindow.open(map, marker);
+                });
+            });
+            map.fitBounds(bounds); // 全部のピンが入るようにズーム調整
+        }
+
+        // --- マーカー作成 ---
+        function clearMarkers() {
+            for (let i = 0; i < markers.length; i++) { markers[i].setMap(null); }
+            markers = [];
+        }
+
+        function createMarker(place) {
+            const marker = new google.maps.Marker({
+                map: map,
+                position: place.geometry.location,
+                animation: google.maps.Animation.DROP
+            });
+            markers.push(marker);
+
+            marker.addListener("click", () => {
+                // 画像
+                let photoUrl = "https://via.placeholder.com/200x120?text=No+Image";
+                if (place.photos && place.photos.length > 0) {
+                    photoUrl = place.photos[0].getUrl({ maxWidth: 200, maxHeight: 150 });
+                }
+
+                // 評価
+                let ratingHtml = "<span style='color:#ccc'>-</span>";
+                if (place.rating) {
+                    const stars = "★".repeat(Math.round(place.rating)); 
+                    const emptyStars = "☆".repeat(5 - Math.round(place.rating));
+                    ratingHtml = `${stars}${emptyStars} <span style='color:#666'>(${place.rating})</span>`;
+                }
+
+                // 予算 (price_level 0-4)
+                let priceHtml = "";
+                if (place.price_level !== undefined) {
+                    const yen = "¥".repeat(place.price_level);
+                    priceHtml = `<span class="place-price">${yen}</span>`;
+                }
+
+                // ジャンル
+                let genreText = "飲食店"; 
+                if (place.types && place.types.length > 0) {
+                    for (let i = 0; i < place.types.length; i++) {
+                        if (typeTranslations[place.types[i]]) {
+                            genreText = typeTranslations[place.types[i]];
+                            break;
+                        }
+                    }
+                }
+
+                // 営業状況
+                let openStatus = "";
+                if (place.opening_hours && place.opening_hours.open_now) {
+                    openStatus = '<span class="open">● 営業中</span>';
+                } else if (place.opening_hours) {
+                    openStatus = '<span class="closed">× 営業時間外</span>';
+                }
+
+                // お気に入り状態
+                const isFav = isFavorite(place.place_id);
+                const heartIcon = isFav ? "❤️" : "🤍";
+                const saveClass = isFav ? "saved" : "";
+
+                const navUrl = `http://googleusercontent.com/maps.google.com/maps?daddr=${encodeURIComponent(place.name)}&destination_place_id=${place.place_id}`;
+
+                // HTML組み立て
+                const contentString = `
+                    <div class="place-card">
+                        <div class="place-name">${place.name}</div>
+                        <div class="place-genre">${genreText}</div>
+                        <img src="${photoUrl}" class="place-photo">
+                        <div class="place-info-row">
+                            <div class="place-rating">${ratingHtml}</div>
+                            ${priceHtml}
+                        </div>
+                        <div class="place-status">${openStatus}</div>
+                        
+                        <div class="action-buttons">
+                            <a href="${navUrl}" target="_blank" class="btn-navigate">📍 ナビ</a>
+                            <button class="btn-save ${saveClass}" 
+                                onclick="toggleFavorite('${place.place_id}','${place.name}',${place.geometry.location.lat()},${place.geometry.location.lng()})">
+                                ${heartIcon}
+                            </button>
+                        </div>
+                    </div>
+                `;
+                infoWindow.setContent(contentString);
+                infoWindow.open(map, marker);
+            });
+        }
+
+        function handleLocationError(browserHasGeolocation) {
+             alert("GPSエラー。位置情報を許可するか、しばらく待って再読み込みしてください。");
+             document.getElementById('loading').style.display = 'none';
+        }
+    </script>
+
+    <script
+        src="https://maps.googleapis.com/maps/api/js?key=AIzaSyAGLMzFz2YbLdhNQ_QuQG7G-2cNtAys4EU&callback=initMap&libraries=places&v=weekly"
+        async defer
+    ></script>
+</body>
+</html>
